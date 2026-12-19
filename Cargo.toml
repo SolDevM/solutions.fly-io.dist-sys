@@ -3,4 +3,15 @@ name = "solutions_fly-io_dist-sys"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+name = "base_node"
+path = "lib/base_node.rs"
+
+[[bin]]
+name = "echo"
+path = "src/echo.rs"
+
 [dependencies]
+anyhow = "1.0.105"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
