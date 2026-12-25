@@ -20,29 +20,27 @@ pub struct MsgBody<P> {
 }
 
 pub trait Node<P> {
-    fn init(&mut self, init_msg: Msg<Init>) -> anyhow::Result<()>;
-    fn handle_msg(&mut self, msg: Msg<P>) -> anyhow::Result<()>;
+  fn init(&mut self, init_msg: Msg<Init>) -> anyhow::Result<()>;
+  fn make_responses(&mut self, msg: Msg<P>) -> anyhow::Result<Option<Vec<Msg<P>>>>;
+  fn respond(&mut self, responses: Vec<Msg<P>>) -> anyhow::Result<()>;
 }
 
-pub struct BaseNode<'a> {
+pub struct BaseNode {
     pub id: Option<String>,
     msg_num: u64,
     peers: Vec<String>,
-
-    pub test_out: Option<&'a mut Vec<serde_json::Value>>,
 }
 
-impl<'a> Default for BaseNode<'a> {
-    fn default() -> BaseNode<'a> { BaseNode::new() }
+impl Default for BaseNode {
+    fn default() -> BaseNode { BaseNode::new() }
 }
 
-impl <'a> BaseNode<'a> {
-    pub fn new() -> BaseNode<'a> {
+impl  BaseNode {
+    pub fn new() -> BaseNode {
         BaseNode{
             id: None,
             msg_num: 0,
             peers: Vec::new(),
-            test_out: None,
         }
     }
 
@@ -57,16 +55,27 @@ impl <'a> BaseNode<'a> {
         }
         self.id = Some(node_id.clone());
 
-        let init_ok = Init::InitOk;
-        self.respond::<Init>(&init_msg, init_ok)
+        let init_ok = self.make_response_msg(&init_msg, Init::InitOk)?;
+        self.respond::<Init>(vec!(init_ok))
     }
 
-    pub fn set_test_out(&mut self, out: Option<&'a mut Vec<serde_json::Value>>) {
-        self.test_out = out;
-    }
-
-    pub fn respond<P>(&mut self, in_msg: &Msg<P>, payload: P) -> anyhow::Result<()> 
+    pub fn respond<P>(&mut self, resp_msg: Vec<Msg<P>>) -> anyhow::Result<()> 
     where P: Serialize + std::fmt::Debug {
+        let stdout = std::io::stdout().lock();
+        let mut writer = BufWriter::new(stdout);
+        for resp in resp_msg {
+            serde_json::to_writer(&mut writer, &resp)?;
+            writer.write_all(b"\n")?;
+        }
+        writer.flush()?;
+        Ok(())
+    }
+
+    pub fn make_response_msg<P>(
+      &mut self,
+      in_msg: &Msg<P>,
+      payload: P
+    ) -> anyhow::Result<Msg<P>> {
         // self.id must be set before any response is sent.
         let Some(self_id) = &self.id else {
             anyhow::bail!("Node's id not set yet!");
@@ -76,7 +85,7 @@ impl <'a> BaseNode<'a> {
         let msg_id = self.msg_num;
         self.msg_num += 1;
 
-        let resp_msg = Msg {
+        Ok(Msg {
             src: self_id,
             dest: in_msg.src.clone(),
             body: MsgBody {
@@ -84,20 +93,7 @@ impl <'a> BaseNode<'a> {
                 in_reply_to: in_msg.body.msg_id,
                 payload,
             },
-        };
-
-        if let Some(out) = &mut self.test_out {
-            let resp_val: serde_json::Value = serde_json::to_value(&resp_msg)?;
-            out.push(resp_val);
-            return Ok(());
-        }
-
-        let stdout = std::io::stdout().lock();
-        let mut writer = BufWriter::new(stdout);
-        serde_json::to_writer(&mut writer, &resp_msg)?;
-        writer.write_all(b"\n")?;
-        writer.flush()?;
-        Ok(())
+        })
     }
 }
 
@@ -115,21 +111,24 @@ where
     
     for line_res in std::io::stdin().lock().lines() {
         let line = line_res?;
-        handle_msg_str(n, line)?;
+        let msg: Msg<P> = serde_json::from_str(&line)?;
+        n.make_responses(msg)?;
     }
     Ok(())
 }
 
-// handle_msg_str is public so that the tests for various Node
-// implementations can feed in message strings to the Nodes' handle_msg().
-pub fn handle_msg_str<N, P>(n: &mut N, msg_str: String) -> anyhow::Result<()>
+/*
+// make_response_str is public so that the tests for various Node
+// implementations can feed in message strings to the Nodes' make_responses().
+pub fn make_response_str<N, P>(n: &mut N, msg_str: String) -> anyhow::Result<()>
 where
     N: Node<P>,
     P: Serialize + DeserializeOwned
 {
     let msg: Msg<P> = serde_json::from_str(&msg_str)?;
-    n.handle_msg(msg)
+    n.make_responses(msg)
 }
+*/
 
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -163,23 +162,30 @@ mod tests {
 
     #[derive(Debug, Serialize, Deserialize)]
     enum TestPayload {}
-    struct TestNode<'a> {
-        base: BaseNode<'a>,
+    struct TestNode {
+        base: BaseNode,
     }
 
-    impl<'a> TestNode<'a> {
-        fn new() -> TestNode<'a> {
-            TestNode{ base: BaseNode::<'a>::new() }
+    impl TestNode {
+        fn new() -> TestNode {
+            TestNode{ base: BaseNode::new() }
         }
     }
 
-    impl<'a> Node<TestPayload> for TestNode<'a> {
+    impl Node<TestPayload> for TestNode {
         fn init(&mut self, init_msg: Msg<Init>) -> anyhow::Result<()> {
             self.base.init(init_msg)
         }
         
-        fn handle_msg(&mut self, _msg: Msg<TestPayload>) -> anyhow::Result<()> {
-            anyhow::Ok(())
+        fn make_responses(
+          &mut self,
+          _msg: Msg<TestPayload>
+        ) -> anyhow::Result<Option<Vec<Msg<TestPayload>>>> {
+            anyhow::Ok(None)
+        }
+
+        fn respond(&mut self, responses: Vec<Msg<TestPayload>>) -> anyhow::Result<()> {
+            self.base.respond(responses)
         }
     }
 

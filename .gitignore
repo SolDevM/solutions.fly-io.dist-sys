@@ -1,3 +1,5 @@
 Cargo.lock
 store
 target
+*.swp
+*.swo
