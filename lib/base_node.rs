@@ -112,24 +112,13 @@ where
     for line_res in std::io::stdin().lock().lines() {
         let line = line_res?;
         let msg: Msg<P> = serde_json::from_str(&line)?;
-        n.make_responses(msg)?;
+        let responses = n.make_responses(msg)?;
+        if let Some(r) = responses {
+            n.respond(r)?;
+        }
     }
     Ok(())
 }
-
-/*
-// make_response_str is public so that the tests for various Node
-// implementations can feed in message strings to the Nodes' make_responses().
-pub fn make_response_str<N, P>(n: &mut N, msg_str: String) -> anyhow::Result<()>
-where
-    N: Node<P>,
-    P: Serialize + DeserializeOwned
-{
-    let msg: Msg<P> = serde_json::from_str(&msg_str)?;
-    n.make_responses(msg)
-}
-*/
-
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
